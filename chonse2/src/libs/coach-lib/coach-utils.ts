@@ -17,6 +17,7 @@ import { uciMoveParams } from "../engine-lib/helpers/chessHelper";
 import { CoachAudio } from "./coach-audio";
 import { ChessConstants } from "../chess-game-lib/types/constants";
 import IChessGame from "../chess-game-lib/i-chess-game";
+import { getLineWinPercentage } from "../engine-lib/helpers/winPercentage";
 
 export class CoachUtils
 {
@@ -155,64 +156,116 @@ export class CoachUtils
                         missedState = previousStateCopy;
                         bestPieceToMove = previousState.findPieceAtCoordinate(previousBestMove.from);
                     }
+
+                                        //Case: Player blundered their king (Was winning or equal but suddenly eval dropped to mate in 1 for opponent
+                    if (previousState && previousPosEval)
+                    {
+                        //White is either winning or barely losing.
+                        const WHITE_THRESHOLD = 40;
+
+                        //Black is either winning or barely losing.
+                        const BLACK_THRESHOLD = 60;
+
+                        //Need to check the current and previous engine lines to see who, if NE1, lost their king.
+                        const previousEngineLine: LineEval = previousPosEval.lines[0];
+                        const currentEngineLine: LineEval = posEval.lines[0];
+
+                        const previousLineWinPercentage: number = getLineWinPercentage(previousEngineLine);
+                    
+                        let whiteBlunderedKing = false;
+                        let blackBlunderedKing = false;
+
+                        //If white just moved, previous win percentage was 40 or higher (they were winning or barely losing), and the current line has mate in 1 for black.
+                        if (!whiteToMove && previousLineWinPercentage >= WHITE_THRESHOLD)
+                        {
+                            if (currentEngineLine.mate)
+                            {
+                                if (currentEngineLine.mate == -1)
+                                {
+                                    whiteBlunderedKing = true;
+                                }
+                            }
+                        }
+
+                        //If black just moved, previous win percentage was 60 or lower (they were winning or barely losing), and the current line has mate in 1 for white.
+                        if (whiteToMove && previousLineWinPercentage <= BLACK_THRESHOLD)
+                        {
+                            if (currentEngineLine.mate)
+                            {
+                                if (currentEngineLine.mate == 1)
+                                {
+                                    blackBlunderedKing = true;
+                                }
+                            }
+                        }
+
+                        if (whiteBlunderedKing || blackBlunderedKing)
+                        {
+                            CoachText.addCoachSentence(move, CoachText.BLUNDERED_KING_SENTENCES, colorThatMovedText);
+                            move.coachMoveFlags.push(CoachMoveFlagType.BlunderedKing);
+                        }
+                    }
                     
                     //Case: Player leaves a piece hanging.
                     {
-                        const bestMove = uciMoveParams(posEval.bestMove);
-                        const hangingPiecesArrToCheck = whiteToMove ? allHangingPieceCoords.black : allHangingPieceCoords.white;
-
-                        let pieceToTake = PieceType.NONE;
-
-                        //If there is any hanging pieces, find if the best move is to take, otherwise move on.
-                        if (hangingPiecesArrToCheck.length > 0 && missedState)
+                        if (!move.coachMoveFlags.includes(CoachMoveFlagType.BlunderedKing))
                         {
-                            for(let i = 0; i < hangingPiecesArrToCheck.length; i++)
+                            const bestMove = uciMoveParams(posEval.bestMove);
+                            const hangingPiecesArrToCheck = whiteToMove ? allHangingPieceCoords.black : allHangingPieceCoords.white;
+
+                            let pieceToTake = PieceType.NONE;
+
+                            //If there is any hanging pieces, find if the best move is to take, otherwise move on.
+                            if (hangingPiecesArrToCheck.length > 0 && missedState)
                             {
-                                const hangingPieceCoord = hangingPiecesArrToCheck[i];
-                                const hangingPiece = state.findPieceAtCoordinate(hangingPieceCoord);
-
-                                //Stops false positive where a piece was hanging after capturing a piece equal to or greater than it in value (ex: Knight captures a bishop inaccurately, even tho it's equal in material).
-                                if (hangingPieceCoord == move.toCoord)
+                                for(let i = 0; i < hangingPiecesArrToCheck.length; i++)
                                 {
-                                    const pieceInSpotBefore = previousState.findPieceAtCoordinate(move.toCoord);
-                                    if (pieceInSpotBefore)
-                                    {
-                                        const hangingPieceMaterial = PieceMaterial.getMaterialFromPiece(hangingPiece);
-                                        const capturedPieceMaterial = PieceMaterial.getMaterialFromPiece(pieceInSpotBefore);
+                                    const hangingPieceCoord = hangingPiecesArrToCheck[i];
+                                    const hangingPiece = state.findPieceAtCoordinate(hangingPieceCoord);
 
-                                        if (capturedPieceMaterial >= hangingPieceMaterial)
+                                    //Stops false positive where a piece was hanging after capturing a piece equal to or greater than it in value (ex: Knight captures a bishop inaccurately, even tho it's equal in material).
+                                    if (hangingPieceCoord == move.toCoord)
+                                    {
+                                        const pieceInSpotBefore = previousState.findPieceAtCoordinate(move.toCoord);
+                                        if (pieceInSpotBefore)
                                         {
-                                            break;
+                                            const hangingPieceMaterial = PieceMaterial.getMaterialFromPiece(hangingPiece);
+                                            const capturedPieceMaterial = PieceMaterial.getMaterialFromPiece(pieceInSpotBefore);
+
+                                            if (capturedPieceMaterial >= hangingPieceMaterial)
+                                            {
+                                                break;
+                                            }
                                         }
                                     }
-                                }
 
-                                //If the best move in this position is to capture the vulnerable piece, have the coach say this.
-                                if (bestMove.to == hangingPieceCoord)
-                                {
-                                    //In case of someone getting, say, their queen/king forked by a knight, don't tell them they blundered the queen if they moved the king to an inaccurate spot.
-                                    const bestMoveAlsoInvolvedHangingThisPiece = BoardScanner.doesSquareHaveHangingPiece(missedState, hangingPieceCoord);
-                                    if (bestMoveAlsoInvolvedHangingThisPiece)
+                                    //If the best move in this position is to capture the vulnerable piece, have the coach say this.
+                                    if (bestMove.to == hangingPieceCoord)
                                     {
-                                        move.coachMoveFlags.push(CoachMoveFlagType.InevitablyHungPiece);
+                                        //In case of someone getting, say, their queen/king forked by a knight, don't tell them they blundered the queen if they moved the king to an inaccurate spot.
+                                        const bestMoveAlsoInvolvedHangingThisPiece = BoardScanner.doesSquareHaveHangingPiece(missedState, hangingPieceCoord);
+                                        if (bestMoveAlsoInvolvedHangingThisPiece)
+                                        {
+                                            move.coachMoveFlags.push(CoachMoveFlagType.InevitablyHungPiece);
+                                            break;
+                                        }
+
+                                        pieceToTake = hangingPiece;
+
+                                        //if player REALLY screwed up and blundered their queen.
+                                        if (pieceToTake == PieceType.WHITE_QUEEN || pieceToTake == PieceType.BLACK_QUEEN)
+                                        {
+                                            CoachText.addCoachSentence(move, CoachText.QUEEN_BLUNDER_SENTENCES, colorThatMovedText, pieceToTake);
+                                        }
+                                        else 
+                                        {
+                                            CoachText.addCoachSentence(move, CoachText.PIECE_HANG_SENTENCES, colorThatMovedText, pieceToTake);
+                                        }
+
+                                        move.coachMoveFlags.push(CoachMoveFlagType.LeftPieceHanging);
+
                                         break;
                                     }
-
-                                    pieceToTake = hangingPiece;
-
-                                    //if player REALLY screwed up and blundered their queen.
-                                    if (pieceToTake == PieceType.WHITE_QUEEN || pieceToTake == PieceType.BLACK_QUEEN)
-                                    {
-                                        CoachText.addCoachSentence(move, CoachText.QUEEN_BLUNDER_SENTENCES, colorThatMovedText, pieceToTake);
-                                    }
-                                    else 
-                                    {
-                                        CoachText.addCoachSentence(move, CoachText.PIECE_HANG_SENTENCES, colorThatMovedText, pieceToTake);
-                                    }
-
-                                    move.coachMoveFlags.push(CoachMoveFlagType.LeftPieceHanging);
-
-                                    break;
                                 }
                             }
                         }
@@ -220,7 +273,7 @@ export class CoachUtils
 
                     //Case: Player allowed a skewer on their own piece.
                     {
-                        if (nextBestState)
+                        if (nextBestState && !move.coachMoveFlags.includes(CoachMoveFlagType.BlunderedKing))
                         {
                             const currentStateSkewers = BoardScanner.getSkewersOnBoard(state, allHangingPieceCoords);
                             const bestStateSkewers = BoardScanner.getSkewersOnBoard(nextBestState); 
@@ -291,7 +344,7 @@ export class CoachUtils
 
                     //Case: Player allowed the opportunity to fork
                     {
-                        if (previousState)
+                        if (previousState && !move.coachMoveFlags.includes(CoachMoveFlagType.BlunderedKing))
                         {
                             let allowedFork: boolean = false;
 
@@ -398,6 +451,7 @@ export class CoachUtils
                             !move.coachMoveFlags.includes(CoachMoveFlagType.AllowedSkewer) && 
                             !move.coachMoveFlags.includes(CoachMoveFlagType.AllowedFork) &&
                             !move.coachMoveFlags.includes(CoachMoveFlagType.IgnoredPin) &&
+                            !move.coachMoveFlags.includes(CoachMoveFlagType.BlunderedKing) && //don't scold them for losing something else if they blundered their king
                             !move.coachMoveFlags.includes(CoachMoveFlagType.InevitablyHungPiece)) //queen and king forked but king moved to the wrong square -> don't scold them for losing the queen.
                         {
                             //what white already had before the engine line
@@ -566,7 +620,7 @@ export class CoachUtils
                     //Case: Player allowed checkmate inaccurately.
                     {
                         //Player allowed checkmate inaccurately if the previous position had no forced mates, the player made an inaccurate move and the resulting position has a forced mate.
-                        if (previousState && previousPosEval)
+                        if (previousState && previousPosEval && !move.coachMoveFlags.includes(CoachMoveFlagType.BlunderedKing))
                         {
                             const previousEngineLine: LineEval = previousPosEval.lines[0];
                             const currentEngineLine: LineEval = posEval.lines[0];
