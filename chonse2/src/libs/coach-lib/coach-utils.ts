@@ -17,6 +17,7 @@ import { uciMoveParams } from "../engine-lib/helpers/chessHelper";
 import { CoachAudio } from "./coach-audio";
 import { ChessConstants } from "../chess-game-lib/types/constants";
 import IChessGame from "../chess-game-lib/i-chess-game";
+import { getLineWinPercentage } from "../engine-lib/helpers/winPercentage";
 
 export class CoachUtils
 {
@@ -561,6 +562,51 @@ export class CoachUtils
                                 }
                             }
                         }
+                    }
+
+                    //Case: Player blundered their king (Was winning or equal but suddenly eval dropped to mate in 1 for opponent
+                    if (previousState && previousPosEval)
+                    {
+                        //White is either winning or barely losing.
+                        const WHITE_THRESHOLD = 40;
+
+                        //Black is either winning or barely losing.
+                        const BLACK_THRESHOLD = 60;
+
+                        const previousEngineLine: LineEval = previousPosEval.lines[0];
+                        const currentEngineLine: LineEval = posEval.lines[0];
+
+                        const previousLineWinPercentage: number = getLineWinPercentage(previousEngineLine);
+
+                    
+                        let whiteBlunderedKing = false;
+                        let blackBlunderedKing = false;
+
+                        //If white just moved, previous win percentage was 40 or higher (they were winning or barely losing), and the current line has mate in 1 for black.
+                        if (!whiteToMove && previousLineWinPercentage >= WHITE_THRESHOLD)
+                        {
+                            if (currentEngineLine.mate)
+                            {
+                                if (currentEngineLine.mate == -1)
+                                {
+                                    whiteBlunderedKing = true;
+                                }
+                            }
+                        }
+
+                        //If black just moved, previous win percentage was 60 or lower (they were winning or barely losing), and the current line has mate in 1 for white.
+                        if (whiteToMove && previousLineWinPercentage >= BLACK_THRESHOLD)
+                        {
+                            if (currentEngineLine.mate)
+                            {
+                                if (currentEngineLine.mate == 1)
+                                {
+                                    blackBlunderedKing = true;
+                                }
+                            }
+                        }
+
+
                     }
 
                     //Case: Player allowed checkmate inaccurately.

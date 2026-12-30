@@ -200,6 +200,13 @@ export default class CoachText
         new CoachSentence(`There was an opportunity to force checkmate, but ${CoachText.TURN_PLACEHOLDER} overlooked it.`, `missed-checkmate-sentences/2/audio_${CoachText.TURN_PLACEHOLDER}.mp3`)
     ];
 
+    public static readonly BLUNDERED_KING_SENTENCES: Array<CoachSentence> = 
+    [
+        new CoachSentence(`${CoachText.TURN_PLACEHOLDER} somehow managed to blunder their king. Nice going.`, `blundered-king-sentences/0/audio_${CoachText.TURN_PLACEHOLDER}.mp3`),
+        new CoachSentence(`And ${CoachText.TURN_PLACEHOLDER} sacrifices... THE KING!!!`, `blundered-king-sentences/1/audio_${CoachText.TURN_PLACEHOLDER}.mp3`),
+        new CoachSentence(`And what you DON'T want to do in a game of chess.... is LOSE THE KING IN ONE MOVE!`, `blundered-king-sentences/2/audio.mp3`),
+    ]
+
     //If the opponent had a good move but instead allowed forced mate by mistake.
     public static readonly ALLOWED_CHECKMATE_SENTENCES: Array<CoachSentence> =
     [
